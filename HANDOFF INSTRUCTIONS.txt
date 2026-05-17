@@ -1,0 +1,924 @@
+﻿================================================================================
+PARENTPAL MATERNAL SYSTEM - COMPLETE TECHNICAL HANDOFF DOCUMENT
+================================================================================
+Version: 1.0 | Date: May 2026 | Stack: PHP 8.0 + MySQL + XAMPP
+Base URL: http://localhost/ParentPal%20Maternal%20System
+Project Root: c:\xampp1\htdocs\ParentPal Maternal System\
+
+================================================================================
+SECTION 1: PROJECT OVERVIEW
+================================================================================
+
+ParentPal is a web-based maternal and newborn health management system designed
+to support parents, particularly first-time mothers, in managing their child's
+health and well-being. The system integrates features for child health monitoring,
+nutritional guidance, vaccination tracking, and easy access to healthcare
+professional consultations.
+
+The system is built with PHP 8.0 (no framework), MySQL via PDO, and a custom
+CSS design system. It runs on XAMPP (Apache + MySQL). The frontend uses vanilla
+JavaScript with no external JS frameworks. Icons are from Font Awesome 6.5.
+Fonts are Google Fonts (Inter + Poppins).
+
+The design theme is a dark glassmorphism UI with these primary colors:
+- Primary: #6C63FF (soft purple)
+- Secondary: #FF6B9D (warm pink)
+- Accent: #00D4AA (teal/mint)
+- Dark background: #1A1A2E
+- Surface: #16213E
+- Card: #0F3460
+
+================================================================================
+SECTION 2: FILE STRUCTURE
+================================================================================
+
+ParentPal Maternal System/
+├── admin/                          ASW-THCBH admin pages
+│   ├── activity_logs.php           Admin activity audit log viewer
+│   ├── generate_all_qr.php         Generate QR codes for all users
+│   ├── login_logs.php              Login attempt log viewer
+│   ├── patient_records.php         Accepted/verified patient records
+│   ├── settings.php                Google OAuth + SMTP settings UI
+│   ├── test_email.php              SMTP test endpoint
+│   ├── users.php                   User management (suspend/activate)
+│   ├── verify_documents.php        Pending document verification queue
+│   ├── verify_professionals.php    Professional account verification
+│   └── view_record.php             Individual record verification with tabs
+├── api/                            JSON API endpoints (AJAX)
+│   ├── assign_professional.php     Mother sends assignment request
+│   ├── cancel_assignment.php       Mother cancels pending request
+│   ├── respond_assignment.php      Professional accepts/rejects request
+│   ├── search_professionals.php    Search available professionals by role
+│   └── toggle_availability.php     Professional toggles availability ON/OFF
+├── assets/
+│   ├── css/main.css                Complete design system (1800+ lines)
+│   └── js/main.js                  Core JavaScript (sidebar, tabs, toasts)
+├── auth/
+│   ├── google_callback.php         Google OAuth callback handler
+│   ├── google_login.php            Redirects to Google OAuth
+│   ├── logout.php                  Session destroy + redirect
+│   ├── redirect.php                Role-based post-login redirect
+│   ├── send_otp.php                Send login OTP via Gmail SMTP
+│   ├── send_register_otp.php       Send registration OTP via Gmail SMTP
+│   └── verify_otp.php              Verify login OTP and create session
+├── config/
+│   ├── config.php                  App constants (SESSION_TIMEOUT, etc.)
+│   ├── database.php                PDO connection singleton
+│   ├── google_oauth.php            Google + SMTP credentials (auto-generated)
+│   └── security.php                Auth functions, CSRF, encryption, logging
+├── dashboard/
+│   ├── asw.php                     ASW-THCBH admin dashboard
+│   ├── medtech.php                 Medical Technologist dashboard
+│   ├── midwife.php                 Midwife dashboard
+│   ├── midwife2.php                Midwife II dashboard
+│   ├── midwife3.php                Midwife III dashboard
+│   └── mother.php                  Mother dashboard
+├── errors/
+│   └── 403.php                     Access denied page
+├── includes/
+│   ├── header.php                  renderHead() function
+│   ├── qr_generator.php            QR code generation (Google API + GD fallback)
+│   └── sidebar.php                 renderSidebar() + renderTopBar() functions
+├── mother/
+│   └── assign_professionals.php    Mother's healthcare team management page
+├── processes/
+│   ├── process1.php                Mother & Child Information (Admission Form)
+│   ├── process2.php                Vital Signs Assessment (Mother + Newborn)
+│   ├── process3.php                Maternal Clinical Examination
+│   ├── process4.php                Newborn Physical Examination
+│   └── process5.php                Gross Examination / Lab Results
+├── professional/
+│   ├── client_detail.php           Professional views assigned client records
+│   └── client_requests.php         Incoming requests + availability toggle
+├── profile/
+│   └── index.php                   User profile with QR code + edit
+├── records/
+│   ├── clinical_care.php           Clinical care records for assigned clients
+│   ├── view_clinical.php           View single clinical record (read-only)
+│   └── vital_signs.php             Vital signs history for assigned clients
+├── uploads/                        User-uploaded files
+│   ├── clinical_docs/              Clinical care documents
+│   ├── lab_docs/                   Lab result documents
+│   ├── professional_docs/          PRC license documents
+│   ├── profiles/                   Profile + cover photos
+│   └── qr_codes/                   Generated QR code SVG files
+├── login.php                       Login page
+├── register.php                    Registration page with OTP verification
+├── parentpal.sql                   Complete database schema
+└── HANDOFF INSTRUCTIONS.txt        This document
+
+
+================================================================================
+SECTION 3: DATABASE SCHEMA (20 TABLES)
+================================================================================
+
+DATABASE NAME: parentpal
+ENGINE: InnoDB | CHARSET: utf8mb4
+
+TABLE: users
+- id (PK), first_name, middle_name, last_name, email (UNIQUE), password_hash
+- role ENUM: 'Mother','ASW-THCBH','Newborn','Midwife II','Midwife III','Midwife','Medical Technologist'
+- status ENUM: 'pending','active','rejected','suspended'
+- prc_id, professional_doc_path (for professional roles)
+- rejection_reason (set by ASW-THCBH when rejecting professional)
+- google_id (for Google OAuth), profile_picture, cover_photo
+- bio, username, phone, birthday, age, gender, location
+- qr_code_path (path to SVG QR code file)
+- is_available TINYINT(1) DEFAULT 1 (availability toggle for professionals)
+- created_at, updated_at
+
+TABLE: newborns
+- id (PK), mother_id (FK users), unique_key (auto-generated NB-{userId}-{timestamp})
+- first_name, last_name, sex, birthday, blood_type
+- birth_weight DECIMAL(6,3), apgar_score_1min, apgar_score_5min
+- created_at, updated_at
+
+TABLE: clinical_care_records
+- id (PK), mother_id (FK users), newborn_id (FK newborns, nullable)
+- family_case_number, philhealth_member, patient_name, sex, age, birthday
+- status (civil status), blood_type, place_of_birth, occupation, religion
+- complete_address, cellphone, father_name, mother_maiden_name
+- spouse_name, spouse_age, spouse_birthday, spouse_education, spouse_occupation
+- chief_complaints, admitting_diagnosis_mother, admitting_diagnosis_newborn
+- admission_date_mother, admission_date_newborn, attendant_midwife
+- final_diagnosis_mother, final_diagnosis_newborn, result, reason_for_referral
+- date_left_facility, transport_method, discharge_date, discharged_by
+- verification_status ENUM: 'pending','accepted','rejected' (OVERALL status)
+- admission_status ENUM: 'pending','accepted','rejected' (per-section)
+- admission_rejection TEXT (reason if admission rejected)
+- history_status ENUM: 'pending','accepted','rejected' (per-section)
+- history_rejection TEXT (reason if history rejected)
+- verified_by (FK users, ASW-THCBH who verified), verification_notes
+- created_at, updated_at
+
+TABLE: clinical_care_documents
+- id (PK), clinical_care_record_id (FK), document_path, document_type
+- doc_status ENUM: 'pending','accepted','rejected' (individual doc verification)
+- doc_rejection TEXT (reason if document rejected)
+- uploaded_at
+
+  Document types (document_type values):
+  mother_baby_booklet, hospital_discharge, valid_id, philhealth_id,
+  barangay_clearance, birth_record, lab_results, prescription
+
+TABLE: history_physical_examination
+- id (PK), clinical_care_record_id (FK)
+- lmp, edc, aog, gravida, para, abortus, weight, blood_pressure
+- fundal_height, fetal_heart_tone, waist_circumference, internal_examination
+- presentation, temperature, discharges, bow
+- skin_exam, conjunctiva_exam, neck_exam, breast_exam, abdomen_exam, extremities_exam
+- perineum, vagina, cervix_details, admitting_diagnosis, attending_physician
+- history_narrative, created_at, updated_at
+
+TABLE: vital_signs_records
+- id (PK), mother_id (FK), newborn_id (FK, nullable), recorded_by (FK users)
+- record_type ENUM: 'mother','newborn'
+- date_recorded, time_recorded, blood_pressure, pulse_rate, respiratory_rate
+- temperature, urine, vaginal_bleeding, uterus_status, stool
+- consent_given, consent_guardian_name, consent_guardian_age
+- consent_guardian_sex, consent_guardian_relation
+- created_at, updated_at
+
+TABLE: maternal_examination_records
+- id (PK), mother_id (FK), recorded_by (FK)
+- bed_no, civil_status, complete_address, aog, admitting_midwife
+- obstetric_history, monitoring_data (JSON), baby_name, baby_sex
+- baby_monitoring_data (JSON), created_at, updated_at
+
+TABLE: newborn_physical_examination
+- id (PK), newborn_id (FK), mother_id (FK), recorded_by (FK)
+- baby_name, bed_no, sex, delivery_date, delivery_time, time_out
+- placenta_type, estimated_blood_loss, apgar_1min, apgar_5min
+- head_circumference, chest_circumference, abdomen_circumference, length, weight
+- essential_newborn_care (JSON checklist), attending_midwife
+- vital_signs_log (JSON), created_at, updated_at
+
+TABLE: lab_results
+- id (PK), newborn_id (FK), mother_id (FK), recorded_by (FK)
+- test_type, test_date, results_data (JSON: {value, reference_range})
+- interpretation, document_path, created_at, updated_at
+
+TABLE: professional_assignments
+- id (PK), mother_id (FK users), professional_id (FK users)
+- role VARCHAR(50) - the professional's role
+- status ENUM: 'pending','accepted','rejected'
+- rejection_reason TEXT (required when professional rejects)
+- requested_at, responded_at
+- UNIQUE KEY on (mother_id, role) - one professional per role per mother
+
+TABLE: schedule_records
+- id (PK), mother_id (FK), newborn_id (FK nullable), scheduled_by (FK)
+- appointment_date, appointment_time, appointment_type, notes
+- status ENUM: 'scheduled','completed','cancelled','rescheduled'
+- created_at, updated_at
+
+TABLE: login_attempts
+- id (PK), user_id (FK nullable), email_attempted, ip_address
+- success TINYINT(1), attempted_at
+
+TABLE: admin_activity_logs
+- id (PK), admin_id (FK), action, target_type, target_id
+- details, ip_address, created_at
+
+TABLE: sessions
+- id (PK), user_id (FK), session_token (SHA-256 hashed), ip_address
+- user_agent, created_at, expires_at, is_active
+
+TABLE: otp_codes (login OTP)
+- id (PK), user_id (FK), email, otp_code (SHA-256 hashed)
+- expires_at, created_at
+- UNIQUE on email (one active OTP per email)
+
+TABLE: register_otp (registration OTP)
+- id (PK), email, otp_code (SHA-256 hashed)
+- expires_at, created_at
+- UNIQUE on email
+
+TABLE: data_classifications
+- id (PK), table_name, field_name
+- classification_level ENUM: 'public','internal','confidential','restricted'
+- created_at
+
+TABLE: password_reset_tokens
+- id (PK), user_id (FK), token_hash, expires_at, used, created_at
+
+TABLE: ballard_scores
+- id (PK), newborn_physical_exam_id (FK)
+- Neuromuscular scores: posture, square_window, arm_recoil, popliteal_angle, scarf_sign, heel_to_ear
+- total_neuromuscular, Physical scores: skin, lanugo, plantar_surface, breast, eye_ear, genitals
+- total_physical, total_score, gestational_weeks
+- birth_date, birth_time, gest_age_by_maturity, exam_date, exam_time
+- age_at_exam_hours, examiner_name, created_at
+
+TABLE: newborn_clinical_charts
+- id (PK), newborn_id (FK), mother_id (FK)
+- baby_case_number, complete_address, date_admitted, date_of_birth, time_of_birth
+- admitting_diagnosis, length, head_circumference, chest_circumference, abdomen_circumference
+- temperature_log (JSON), vital_signs_log (JSON), final_diagnosis
+- attending_midwife, created_at, updated_at
+
+
+================================================================================
+SECTION 4: USER ROLES AND PERMISSIONS
+================================================================================
+
+The system has 7 roles defined in the users.role ENUM field. Each role has a
+dedicated dashboard and specific access permissions enforced by requireRole()
+in config/security.php.
+
+ROLE 1: Mother (and Newborn)
+Mother and Newborn are treated as the same account type. The Newborn role is
+a unique key linked to the mother - newborns cannot use the app themselves.
+Mothers have access to: their own dashboard, profile, healthcare professional
+assignment, and all 5 clinical processes (submit/edit only their own data).
+Mothers can see their own vital signs, examination records, and lab results
+but cannot see other mothers' data. Mothers can edit incomplete sections of
+their clinical record and resubmit for verification.
+
+ROLE 2: ASW-THCBH (Admin)
+This is the system administrator role. ASW-THCBH has access to: admin dashboard,
+professional verification, document verification, patient records (accepted only),
+login logs, activity logs, user management, system settings, and QR generation.
+ASW-THCBH is the only role that can accept or reject professional registrations
+and clinical care records. When a professional is rejected, ASW-THCBH must
+provide a rejection reason. When a clinical record section is rejected, a reason
+is required and shown to the mother.
+
+ROLE 3: Midwife II
+Midwife II is responsible for Process 2 (Vital Signs Assessment). They can record
+both mother and newborn vital signs. They can view clinical care records and vital
+signs history ONLY for their assigned clients (mothers who accepted them via the
+Healthcare Professional Assignment feature). Access to non-assigned clients is
+blocked with a redirect.
+
+ROLE 4: Midwife III
+Midwife III is responsible for Process 3 (Maternal Clinical Examination). They
+can conduct and record maternal examinations. They can view vital signs records
+and clinical care records ONLY for their assigned clients. They also have access
+to the Patient Vital Signs page which shows assigned clients' vital sign history.
+
+ROLE 5: Midwife
+Midwife (no number) is responsible for Process 4 (Newborn Physical Examination).
+They record APGAR scores, anthropometric measurements, and essential newborn care
+checklists. They can view vital signs records ONLY for their assigned clients.
+
+ROLE 6: Medical Technologist
+Medical Technologist is responsible for Process 5 (Gross Examination / Lab Results).
+They record laboratory test results with test type, result value, reference range,
+and interpretation. They can view vital signs records and newborn physical exam
+records ONLY for their assigned clients.
+
+ROLE 7: ASW-THCBH (same as Role 2, listed separately for clarity)
+There is only one admin role. Multiple users can have this role.
+
+================================================================================
+SECTION 5: AUTHENTICATION SYSTEM
+================================================================================
+
+LOGIN FLOW (Email + Password):
+The login page (login.php) accepts email and password. On POST, the system checks
+for account lockout (5 failed attempts in 15 minutes = 15-minute lockout tracked
+in login_attempts table). If not locked out, it fetches the user by email and
+verifies the password using password_verify() against the bcrypt hash. If the
+account status is 'pending', 'rejected', or 'suspended', login is denied with
+an appropriate message. On success, a session is created with user_id, role,
+first_name, last_name, email. A session record is inserted into the sessions
+table. The user is redirected to auth/redirect.php which routes to the
+role-specific dashboard.
+
+LOGIN FLOW (Google OAuth):
+The "Continue with Google" button links to auth/google_login.php which builds
+a Google OAuth URL with scope 'openid email profile' and redirects to Google.
+After Google authentication, the callback at auth/google_callback.php exchanges
+the code for an access token using cURL (SSL verification disabled for localhost).
+It then fetches user info from Google's userinfo endpoint. If the email exists
+in the users table, it links the google_id and logs in. If the email does not
+exist, a new account is created with role='Mother' and status='active'. The
+Google credentials are stored in config/google_oauth.php which is auto-generated
+by the admin settings page. The file contains: google_client_id, google_client_secret,
+google_redirect_uri, app_url, smtp_host, smtp_port, smtp_user, smtp_pass,
+smtp_from, smtp_from_name.
+
+LOGIN FLOW (OTP via Email):
+On the login page, there is an OTP modal triggered by clicking "Send OTP to my
+Email" (this button was removed from the visible UI but the backend still works).
+The OTP flow: user enters email -> POST to auth/send_otp.php -> generates 6-digit
+OTP, hashes it with SHA-256, stores in otp_codes table with 10-minute expiry,
+sends email via Gmail SMTP using cURL -> user enters code -> POST to
+auth/verify_otp.php -> verifies hash match and expiry -> creates session.
+Rate limit: max 3 OTP requests per 10 minutes per email.
+
+REGISTRATION FLOW:
+The register.php page has a 2-step process. Step 1: user fills in name, email,
+password, role. When they click "Create Account", the form is intercepted by
+JavaScript which first sends the email to auth/send_register_otp.php. This
+generates a 6-digit OTP, stores it in register_otp table, and sends it via
+Gmail SMTP. A modal pops up for the user to enter the OTP code. Step 2: user
+enters the OTP in the modal and clicks "Verify & Create Account". The form
+submits with the OTP in a hidden field. Server-side, the OTP is verified against
+register_otp table using MySQL NOW() for expiry comparison (important: PHP
+timezone may differ from MySQL timezone, so always use MySQL NOW() for date
+comparisons). If valid, the account is created. Professional roles (Midwife II,
+Midwife III, Midwife, Medical Technologist) require PRC ID and document upload
+and are set to status='pending'. Mother and ASW-THCBH are set to status='active'.
+After account creation, a QR code SVG is auto-generated via qr_generator.php.
+
+PASSWORD POLICY:
+Minimum 8 characters, at least one uppercase, one lowercase, one number, one
+special character. Enforced in config/security.php validatePassword() function
+and shown as a strength meter in the registration form via JavaScript.
+
+SESSION MANAGEMENT:
+Sessions use HTTP-only cookies with SameSite=Strict. Session timeout is 1800
+seconds (30 minutes) checked in startSecureSession(). Session ID is regenerated
+every 5 minutes. On logout, the session record in the sessions table is
+invalidated (is_active=0). The JavaScript in main.js shows a warning toast at
+25 minutes and auto-redirects to logout at 30 minutes.
+
+CSRF PROTECTION:
+All POST forms include a csrf_token hidden field. The token is generated by
+generateCSRF() and stored in the session. validateCSRF() compares using
+hash_equals() to prevent timing attacks.
+
+GMAIL SMTP CONFIGURATION:
+Email is sent via Gmail SMTP using PHP's cURL extension directly (no PHPMailer
+needed). The SMTP credentials are stored in config/google_oauth.php. To configure:
+1. Enable 2FA on Gmail account
+2. Generate App Password at myaccount.google.com/apppasswords
+3. Go to admin/settings.php (login as ASW-THCBH first)
+4. Enter SMTP Host: smtp.gmail.com, Port: 587, Username: gmail, Password: app password
+5. Save - credentials are written to config/google_oauth.php
+
+IMPORTANT TIMEZONE BUG FIX:
+PHP and MySQL may be in different timezones. All OTP expiry calculations use
+MySQL's DATE_ADD(NOW(), INTERVAL 10 MINUTE) instead of PHP's time() + 600.
+All expiry checks use MySQL's expires_at > NOW() instead of PHP comparisons.
+This is critical - do not revert to PHP time() for OTP expiry.
+
+
+================================================================================
+SECTION 6: CLINICAL WORKFLOW (PROCESSES 1-5)
+================================================================================
+
+PROCESS 1: Mother & Child Information (processes/process1.php)
+Access: Mother, Newborn, ASW-THCBH
+This is the primary data entry process. The page has 3 independent tabs:
+Admission Form, History & Physical Exam, and Documents. Each tab has its own
+Save button and submits independently. When any section is saved, its individual
+status (admission_status, history_status, or doc_status) is reset to 'pending'
+and the overall verification_status is also reset to 'pending'. This triggers
+the record to appear in the Document Verification queue for ASW-THCBH review.
+
+The Admission Form tab collects: family case number, PhilHealth membership,
+patient name, sex, age, birthday, civil status, blood type, place of birth,
+occupation, religion, complete address, phone, father name, mother maiden name,
+spouse information, chief complaints, admitting diagnoses for both mother and
+newborn, admission dates, attendant midwife, final diagnoses, result, referral
+reason, transport method, discharge information. At the bottom of the Admission
+Form is the Child/Newborn Information section which collects: baby first name,
+last name, sex, date of birth, blood type, birth weight, APGAR score at 1 minute
+and 5 minutes. When saved, this data is written to the newborns table. If a
+newborn record already exists for this mother, it is updated. If not, a new
+record is created with a unique_key of format NB-{userId}-{timestamp}.
+
+The History & Physical Exam tab collects: history narrative, LMP, EDC, AOG,
+G/P/A (gravida/para/abortus), weight, temperature, blood pressure, fundal height,
+fetal heart tone, waist circumference, presentation, discharges, BOW (bag of
+water), internal examination, physical exam findings for skin/conjunctiva/neck/
+breast/abdomen/extremities, pelvic examination (perineum/vagina/cervix), admitting
+diagnosis, and attending physician. This data is saved to history_physical_examination
+table linked to the clinical_care_record_id.
+
+The Documents tab shows 8 specific document categories: Mother and Baby Booklet/
+Prenatal Record, Hospital Discharge Papers/Medical Records, Valid ID, PhilHealth
+ID/MDR, Barangay Clearance/Proof of Residence, Baby's Birth Record/Immunization
+Card, Previous Laboratory Results, Prescription/Medication Records. Each category
+has its own file upload input (name="doc_{typeKey}[]") accepting PDF/JPG/PNG up
+to 10MB each. Uploaded files are saved to uploads/clinical_docs/ with random
+filenames. Each document is stored in clinical_care_documents with its document_type.
+
+CRITICAL RULE: When a mother edits any section and saves, that section's status
+resets to 'pending' and the overall verification_status resets to 'pending'. This
+means the record goes back to Document Verification for re-review. The mother
+can see the status of each section (Pending/Accepted/Rejected) and the rejection
+reason if rejected. If a section is Accepted, an "Edit" link appears that resets
+it to pending when clicked.
+
+ASW-THCBH view of Process 1: When ASW-THCBH visits process1.php, they see a
+table of all submitted records. Clicking View goes to admin/view_record.php.
+
+PROCESS 2: Vital Signs Assessment (processes/process2.php)
+Access: Mother/Newborn (view only), Midwife II (record)
+Midwife II sees a patient list showing ONLY their assigned clients (from
+professional_assignments table where professional_id=userId AND status='accepted').
+After selecting a patient, the page shows 3 tabs: Mother Vital Signs (form),
+Newborn Vital Signs (form), and History (tables). The Mother Vital Signs form
+includes informed consent fields and records: date, time, BP, pulse rate,
+respiratory rate, temperature, urine, vaginal bleeding, uterus status, stool.
+The Newborn Vital Signs form records: date, time, pulse rate, respiratory rate,
+temperature, blood pressure (optional), urine output, stool. Both are saved to
+vital_signs_records with record_type='mother' or 'newborn'. The newborn_id is
+NULL at this stage since the newborn may not be formally registered yet (that
+happens in Process 4). The History tab shows both mother and newborn vital signs
+history tables. Access control: if a Midwife II tries to access a patient_id
+that is not their assigned client, they are redirected.
+
+PROCESS 3: Maternal Clinical Examination (processes/process3.php)
+Access: Mother/Newborn (view only), Midwife III (record)
+Same patient list pattern as Process 2 but for Midwife III. Patient list uses
+professional_assignments to show only assigned clients. The examination form
+records: bed number, civil status, address, AOG, admitting midwife, obstetric
+history (G/P/A), and two dynamic monitoring tables (mother monitoring and baby
+monitoring) where rows can be added dynamically via JavaScript addRow() function.
+Mother monitoring columns: date, time, BP, PR, RR, temp, urine, bleeding, uterus.
+Baby monitoring columns: date, time, PR, RR, temp, urine, stool. Data is saved
+as JSON in monitoring_data and baby_monitoring_data columns of
+maternal_examination_records. Access control enforced.
+
+PROCESS 4: Newborn Physical Examination (processes/process4.php)
+Access: Mother/Newborn (view only), Midwife (no number)
+Patient list uses professional_assignments. The examination form records: baby
+name, bed number, sex, delivery date/time, time out, placenta type (Shultz/Duncan),
+estimated blood loss, APGAR scores at 1 and 5 minutes, anthropometric measurements
+(head circumference, chest circumference, abdomen circumference, length, weight),
+and an Essential Newborn Care checklist with 9 checkboxes (immediate drying, cord
+clamping, weighing, skin to skin, eye prophylaxis, vitamin K, hepatitis B, BCG,
+newborn screening). If no newborn record exists for this mother, one is created
+automatically with the baby name and measurements. The ENC checklist is stored
+as JSON in essential_newborn_care column. Access control enforced.
+
+PROCESS 5: Gross Examination / Lab Results (processes/process5.php)
+Access: Mother/Newborn (view only), Medical Technologist
+Patient list uses professional_assignments. The form has a dynamic table where
+multiple lab tests can be added at once. Each row has: test type (dropdown with
+CBC, Urinalysis, Blood Typing, Newborn Screening, Hepatitis B, Syphilis RPR, HIV,
+Blood Glucose, Hemoglobin, Hematocrit, Platelet Count, Other), test date, result
+value, reference range, and interpretation (Normal/Abnormal/Borderline/Reactive/
+Non-Reactive). Results are stored as JSON in results_data column of lab_results.
+An optional document upload is available. The page also shows reference panels
+for the patient's vital signs and newborn physical exam records. Access control
+enforced.
+
+================================================================================
+SECTION 7: DOCUMENT VERIFICATION WORKFLOW
+================================================================================
+
+CRITICAL RULE: Document Verification and Patient Records are SEPARATE modules.
+Document Verification shows PENDING records. Patient Records shows ACCEPTED records.
+Records only move from Document Verification to Patient Records after ALL sections
+are individually accepted by ASW-THCBH.
+
+DOCUMENT VERIFICATION (admin/verify_documents.php):
+Shows only records where verification_status='pending'. The table shows per-record
+status of admission_status, history_status, and document count with pending count.
+Clicking Review goes to admin/view_record.php.
+
+VIEW RECORD (admin/view_record.php):
+This page has 4 tabs: Admission Form, Baby/Child Info, History & Physical Exam,
+Documents. Each section has its own Accept and Reject button. Rejection requires
+a mandatory reason text. The Accept/Reject actions update the individual status
+fields (admission_status, history_status, doc_status per document). After any
+action, the system auto-calculates the overall verification_status: if all sections
+are accepted, overall becomes 'accepted'; if any is rejected, overall becomes
+'rejected'; otherwise remains 'pending'. When overall becomes 'accepted', the
+record appears in Patient Records.
+
+Individual document verification: Each uploaded document has its own Accept/Reject
+button. The document card shows the document type label, filename, upload date,
+current status badge, View button (opens in new tab), and Download button.
+Rejection requires a mandatory reason stored in doc_rejection column.
+
+PATIENT RECORDS (admin/patient_records.php):
+Shows only records where verification_status='accepted'. The table includes a
+Baby/Child column showing the baby's name, sex, weight, and APGAR score. The
+query joins the newborns table to include baby data alongside mother data.
+Clicking View & Verify goes to admin/view_record.php for the full record.
+
+CRITICAL RULE: Mother and Baby/Child information must ALWAYS transfer together.
+When a mother's record is accepted, the baby's information (from newborns table)
+is automatically included and visible to all authorized professionals. The
+view_record.php Baby/Child Info tab shows all newborn data. The client_detail.php
+Baby/Child Info tab shows the same data to assigned professionals.
+
+================================================================================
+SECTION 8: HEALTHCARE PROFESSIONAL ASSIGNMENT SYSTEM
+================================================================================
+
+OVERVIEW:
+Mothers can search for and assign healthcare professionals to their account.
+The system enforces one professional per role per mother (enforced by UNIQUE KEY
+on professional_assignments(mother_id, role)). The assignment goes through a
+request/accept/reject workflow.
+
+MOTHER SIDE (mother/assign_professionals.php):
+The page shows 4 role cards: Midwife (Newborn Physical Examination), Midwife II
+(Vital Signs Assessment), Midwife III (Maternal Clinical Examination), Medical
+Technologist (Gross Examination). Each card shows the current assignment status.
+Clicking a card opens a search modal that calls api/search_professionals.php
+with the role as a query parameter. The API returns only professionals who are:
+active status, is_available=1, and of the requested role. The modal shows each
+professional's name, role, bio, email, phone, client count, and an Assign button.
+Clicking Assign opens a confirmation modal. On confirm, a POST to
+api/assign_professional.php creates a record in professional_assignments with
+status='pending'. The mother can cancel pending requests via api/cancel_assignment.php.
+If a request is rejected, the mother sees the rejection reason and can assign
+a different professional.
+
+PROFESSIONAL SIDE (professional/client_requests.php):
+This page shows: an availability toggle at the top, incoming pending requests,
+and the list of accepted clients. The availability toggle calls
+api/toggle_availability.php which flips the is_available column in users table.
+When is_available=0, the professional does not appear in mother's search results.
+Each pending request shows the mother's name, email, phone, and request date.
+The Accept button calls api/respond_assignment.php with action='accept'. The
+Reject button opens an inline form requiring a mandatory rejection reason, then
+calls api/respond_assignment.php with action='reject' and the reason. After
+accepting, the mother appears in the My Clients table with a View Records button
+linking to professional/client_detail.php.
+
+CLIENT DETAIL (professional/client_detail.php):
+Access control: the professional must have an accepted assignment for this client.
+If not, a 403 error is shown. The page shows the client's profile banner with
+mother info and baby info (if available). Tabs shown depend on role:
+- ALL roles see: Vital Signs, Baby/Child Info, Clinical Record, Appointments
+- Midwife III also sees: Maternal Exams tab
+- Midwife also sees: Newborn Exams tab
+- Medical Technologist also sees: Lab Results tab
+The Baby/Child Info tab shows all newborn data plus recent newborn vital signs.
+
+AVAILABILITY TOGGLE:
+Each professional dashboard has an availability toggle (ON/OFF switch). When ON
+(is_available=1), the professional appears in mother's search results. When OFF
+(is_available=0), they are hidden from search. The toggle is a CSS-styled div
+with JavaScript that calls api/toggle_availability.php. The state is saved in
+the database and persists across sessions.
+
+
+================================================================================
+SECTION 9: SIDEBAR NAVIGATION AND UI BEHAVIOR
+================================================================================
+
+SIDEBAR STRUCTURE:
+The sidebar is rendered by renderSidebar(, ) in includes/sidebar.php.
+It is role-specific - each role sees only their own navigation items. The sidebar
+is a fixed-position element on the left side. The hamburger button (3 horizontal
+lines) is in the top bar (renderTopBar function) and toggles the sidebar.
+
+SIDEBAR TOGGLE BEHAVIOR:
+The hamburger button calls toggleSidebar() in assets/js/main.js. On desktop,
+clicking the hamburger adds class 'sidebar-open' to the sidebar element which
+triggers transform: translateX(-100%) via CSS, hiding the sidebar. The main
+content div gets margin-left: 0. Clicking again removes the class and restores
+the sidebar. On mobile, the behavior is reversed (sidebar is hidden by default,
+hamburger shows it). The CSS uses transition: transform 0.3s ease for smooth
+animation. There is NO collapse-to-icons mode - the sidebar either shows fully
+or hides completely.
+
+TAB SWITCHING:
+The switchTab(tabId, groupId) function in main.js handles tab switching. It finds
+the tab group by ID, removes 'active' from all .tab-btn elements within the group,
+then searches the PARENT of the group for .tab-content elements and removes
+'active' from all of them. Then it adds 'active' to the clicked button and the
+target content div. IMPORTANT: tab content divs must be siblings of the tab group
+div (not children). The CSS hides .tab-content by default (display:none) and shows
+.tab-content.active (display:block with fadeIn animation).
+
+TOAST NOTIFICATIONS:
+showToast(title, message, type, duration) creates floating notification cards in
+the bottom-right corner. Types: 'success', 'error', 'warning', 'info'. Duration
+defaults to 4000ms. Toasts auto-remove after duration. The toast container is
+created dynamically if it doesn't exist.
+
+MODAL SYSTEM:
+openModal(id) and closeModal(id) show/hide modal overlays by removing/adding the
+'hidden' class. Clicking the overlay background closes the modal. Pressing Escape
+closes all open modals. The modal HTML structure requires a div with class
+'modal-overlay' containing a div with class 'modal'.
+
+DROPDOWN MENUS:
+toggleDropdown(id) shows/hides dropdown menus. Clicking outside any dropdown
+closes all dropdowns (document click listener).
+
+QR CODE DISPLAY:
+Each user has a unique QR code SVG file stored in uploads/qr_codes/. The QR code
+is generated by includes/qr_generator.php using a pure PHP algorithm (no external
+libraries). The QR data format is: PARENTPAL|ID:{6-digit-padded-id}|{initials}|{8-char-hash}
+where the hash is SHA-256 of 'pp_salt_2024_{userId}'. This data is PERMANENT and
+DETERMINISTIC - regenerating the image file produces the same QR data. The QR
+code is displayed on the profile page with a Download button. New accounts get
+QR codes auto-generated on registration (both manual and Google OAuth).
+
+PROFILE PAGE (profile/index.php):
+Shows profile card with cover photo, avatar, name, role, bio, contact info.
+Shows QR code card with the SVG image and download button. Shows edit form for
+all profile fields. Profile picture and cover photo uploads go to uploads/profiles/.
+The ensureUserQR() function is called on every profile page load to generate
+the QR if missing.
+
+================================================================================
+SECTION 10: SECURITY IMPLEMENTATION
+================================================================================
+
+AUTHENTICATION MODULE:
+- Registration with email/password + OTP email verification
+- Password policy: 8+ chars, uppercase, lowercase, number, special character
+- Bcrypt hashing with cost factor 12 (password_hash with PASSWORD_BCRYPT)
+- Google OAuth 2.0 integration
+- Professional roles require PRC ID + document upload + ASW-THCBH approval
+
+AUTHORIZATION MODULE:
+- requireRole(array) in config/security.php checks ['role']
+- If role not in allowed array, includes errors/403.php and exits
+- requireLogin() redirects to login.php if no session
+- All API endpoints check role before processing
+
+SECURE DATA STORAGE:
+- AES-256-CBC encryption available via encryptField()/decryptField() in security.php
+- Bcrypt password hashing (irreversible)
+- Data classification table with 60+ fields classified as public/internal/confidential/restricted
+- All DB queries use PDO prepared statements (SQL injection prevention)
+- All user input sanitized via sanitize() and sanitizeEmail() functions
+
+LOGGING AND MONITORING:
+- logLoginAttempt(, , ) records every login attempt
+- isLockedOut() checks for 5+ failures in 15 minutes
+- logAdminActivity(, , , , ) records admin actions
+- Both functions are in config/security.php
+- Login logs viewable at admin/login_logs.php
+- Activity logs viewable at admin/activity_logs.php
+
+DLP FEATURES:
+- data_classifications table classifies all sensitive fields
+- Session timeout: 30 minutes (SESSION_TIMEOUT constant in config.php)
+- Session regeneration every 5 minutes
+- CSRF tokens on all forms
+- File upload validation: type (PDF/JPG/PNG only), size (10MB max), random filenames
+
+ERRORS/403.PHP:
+This file must exist. The requireRole() function includes it when access is denied.
+If the file is missing, a blank white page appears instead of an error message.
+The file shows a styled "Access Denied" page with a link back to the dashboard.
+
+================================================================================
+SECTION 11: CONFIGURATION FILES
+================================================================================
+
+config/config.php:
+Defines constants: APP_NAME, APP_URL, APP_ROOT, UPLOAD_DIR, SESSION_TIMEOUT (1800),
+MAX_LOGIN_ATTEMPTS (5), LOCKOUT_TIME (900), ENCRYPTION_KEY. Also loads
+config/google_oauth.php if it exists and defines GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+GOOGLE_REDIRECT_URI, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM,
+SMTP_FROM_NAME. Also defines ROLES array and PROFESSIONAL_ROLES array.
+
+config/database.php:
+Defines getDB() which returns a PDO singleton. Connection: localhost, root, no
+password, database 'parentpal', charset utf8mb4. Error mode: ERRMODE_EXCEPTION.
+
+config/google_oauth.php:
+Auto-generated by admin/settings.php. Contains Google OAuth credentials and SMTP
+settings as a PHP array returned by the file. If this file doesn't exist, the
+system falls back to placeholder values and Google OAuth won't work.
+
+Current credentials (as of handoff):
+- Google Client ID: 73306993000-8scejeqbblo34g5vjrdsll90hghb9j64.apps.googleusercontent.com
+- Google Client Secret: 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
+- Google Redirect URI: http://localhost/ParentPal%20Maternal%20System/auth/google_callback.php
+- SMTP Host: smtp.gmail.com, Port: 587
+- SMTP User: clarkdc05@gmail.com (Gmail account used to send OTP emails)
+- SMTP Pass: ittf pssv phar cgjq (Gmail App Password - regenerate if expired)
+
+IMPORTANT: The Gmail App Password may expire or be revoked. If OTP emails stop
+working, generate a new App Password at myaccount.google.com/apppasswords and
+update config/google_oauth.php or use admin/settings.php.
+
+================================================================================
+SECTION 12: IMPORTANT BUSINESS RULES AND CONSTRAINTS
+================================================================================
+
+RULE 1: Document Verification is SEPARATE from Patient Records.
+Document Verification (admin/verify_documents.php) shows ONLY pending records.
+Patient Records (admin/patient_records.php) shows ONLY accepted records.
+Never mix these two. A record moves from Document Verification to Patient Records
+only when ALL sections (admission, history, all documents) are individually accepted.
+
+RULE 2: Mother and Baby/Child information must ALWAYS transfer together.
+When a mother's record is accepted, the baby's data from the newborns table is
+automatically included. All views that show mother data must also show baby data.
+The view_record.php, client_detail.php, view_clinical.php, and patient_records.php
+all join the newborns table and display baby information.
+
+RULE 3: Professionals can ONLY access assigned clients.
+Every process page (2-5) and every records page uses professional_assignments
+to filter the patient list. Access control is enforced: if a professional tries
+to access a patient_id that is not their assigned client, they are redirected.
+The check is: SELECT id FROM professional_assignments WHERE professional_id=?
+AND mother_id=? AND status='accepted'.
+
+RULE 4: One professional per role per mother.
+The professional_assignments table has a UNIQUE KEY on (mother_id, role). A mother
+can only have one Midwife II, one Midwife III, one Midwife, and one Medical
+Technologist assigned at a time. If a request is rejected, the old record is
+deleted and a new one can be created.
+
+RULE 5: Editing resets verification status.
+When a mother edits and saves any section of her clinical record, that section's
+status resets to 'pending' and the overall verification_status resets to 'pending'.
+This is enforced in process1.php POST handler for each section.
+
+RULE 6: Professional patient lists use professional_assignments, NOT clinical_care_records.
+The patient list for all professional roles (Midwife II, III, Midwife, Medical
+Technologist) must query professional_assignments WHERE professional_id=userId
+AND status='accepted'. Do NOT filter by clinical_care_records.verification_status
+because records may be pending or rejected but the professional still needs access.
+
+RULE 7: QR codes are permanent and deterministic.
+The QR data for each user is always: PARENTPAL|ID:{padded_id}|{initials}|{hash}
+where hash = substr(hash('sha256', 'pp_salt_2024_' . ), 0, 8). Regenerating
+the image file produces the same QR data. This ensures QR codes remain valid for
+attendance tracking even if the image file is regenerated.
+
+RULE 8: OTP expiry uses MySQL NOW(), not PHP time().
+Due to potential timezone differences between PHP and MySQL, all OTP storage and
+verification uses MySQL's DATE_ADD(NOW(), INTERVAL 10 MINUTE) for expiry and
+expires_at > NOW() for checking. Never use PHP's time() + 600 for OTP expiry.
+
+RULE 9: The errors/403.php file must exist.
+The requireRole() function in config/security.php includes this file when access
+is denied. If missing, a blank white page appears. The file is at errors/403.php.
+
+RULE 10: Clinical care records are visible to professionals regardless of verification status.
+Professionals need to see their clients' clinical records even if the records are
+pending or rejected. The clinical_care.php query does NOT filter by verification_status.
+The status is displayed as a badge so the professional knows the current state.
+
+================================================================================
+SECTION 13: KNOWN ISSUES AND INCOMPLETE FEATURES
+================================================================================
+
+INCOMPLETE: Processes 6-9 are not implemented.
+The DFD includes processes 6-9: Conducting Health Education, Interpreting Newborn
+Test Results, Scheduling Follow-up Appointment, Conducting Postnatal Consultation.
+These processes and their associated data stores (Schedule Record, Postnatal Result)
+are not yet built. The schedule_records table exists in the database but the UI
+for scheduling is not implemented.
+
+INCOMPLETE: Notification system.
+When a professional accepts/rejects a client request, there is no in-app notification
+to the mother. The mother must check their Healthcare Professionals page manually.
+A notification system (using a notifications table) should be added.
+
+INCOMPLETE: Password reset.
+The password_reset_tokens table exists but the forgot password flow is not fully
+implemented. The login page has a "Forgot password?" link but the handler is not built.
+
+INCOMPLETE: Newborn Physical Records page.
+The sidebar for Medical Technologist has a link to records/newborn_physical.php
+but this file does not exist. It should show newborn physical examination records
+for assigned clients.
+
+INCOMPLETE: PHPMailer integration.
+The system uses direct cURL SMTP calls. PHPMailer would be more robust. The code
+checks for vendor/phpmailer/phpmailer/src/PHPMailer.php but this is not installed.
+To install: run 'composer require phpmailer/phpmailer' in the project root.
+
+INCOMPLETE: Real scannable QR codes.
+The current QR codes are generated using a simplified pure-PHP algorithm that
+produces a visually correct QR-like pattern but may not be scannable by all QR
+readers. For production, use the Google Charts API (requires internet) or install
+a proper QR library like endroid/qr-code via Composer.
+
+INCOMPLETE: Ballard Score form.
+The ballard_scores table exists but there is no UI form for entering Ballard Score
+data. This should be added to Process 4 (Newborn Physical Examination).
+
+INCOMPLETE: Newborn Clinical Charts.
+The newborn_clinical_charts table exists but there is no UI for it.
+
+INCOMPLETE: Postnatal Results data store.
+Referenced in the DFD but not implemented.
+
+================================================================================
+SECTION 14: DEPLOYMENT AND SETUP INSTRUCTIONS
+================================================================================
+
+REQUIREMENTS:
+- XAMPP with Apache 2.4+ and PHP 8.0+
+- MySQL 5.7+ or MariaDB 10.4+
+- PHP extensions: PDO, PDO_MySQL, curl, gd (for QR fallback), openssl
+- Internet connection for Google OAuth and Google Charts QR API
+
+SETUP STEPS:
+1. Place project folder in c:\xampp1\htdocs\ (or your XAMPP htdocs)
+2. Import parentpal.sql into phpMyAdmin (creates database 'parentpal')
+3. Run the OTP table SQL: CREATE TABLE register_otp and otp_codes (see parentpal.sql)
+4. Create upload directories: uploads/profiles/, uploads/clinical_docs/,
+   uploads/professional_docs/, uploads/lab_docs/, uploads/qr_codes/
+5. Configure Google OAuth and SMTP in config/google_oauth.php or via admin/settings.php
+6. Access: http://localhost/ParentPal%20Maternal%20System/login.php
+7. Default admin: admin@parentpal.com / Admin@123
+8. Generate QR codes for existing users: visit admin/generate_all_qr.php as admin
+
+PRODUCTION CHECKLIST:
+- Change ENCRYPTION_KEY in config/config.php
+- Regenerate admin password hash
+- Enable HTTPS and set secure=true for session cookies in config/security.php
+- Move uploads/ folder outside web root and update paths
+- Set display_errors=0 in PHP config
+- Configure real Google OAuth credentials with production redirect URI
+- Set up automated database backups
+- Revoke and regenerate Gmail App Password
+
+================================================================================
+SECTION 15: HELPER FUNCTIONS REFERENCE
+================================================================================
+
+config/security.php functions:
+- startSecureSession() - starts session with security checks and timeout
+- requireLogin() - redirects to login if no session
+- requireRole(array ) - checks role, shows 403 if not allowed
+- validatePassword() - returns array of policy violations
+- hashPassword() - bcrypt hash
+- verifyPassword(, ) - bcrypt verify
+- logLoginAttempt(, , ) - records to login_attempts
+- isLockedOut() - checks 5+ failures in 15 min
+- logAdminActivity(, , , , )
+- generateCSRF() - generates and stores token in session
+- validateCSRF() - validates with hash_equals
+- encryptField() - AES-256-CBC encrypt
+- decryptField() - AES-256-CBC decrypt
+- sanitize() - htmlspecialchars + strip_tags + trim
+- sanitizeEmail() - filter_var FILTER_SANITIZE_EMAIL
+
+includes/sidebar.php functions:
+- renderSidebar(, ) - outputs sidebar HTML + hamburger button
+- renderTopBar(, ) - outputs top bar with search, notifications, user chip
+
+includes/header.php functions:
+- renderHead(, ) - outputs HTML head with CSS links
+- renderFooterScripts() - outputs JS script tags and closes body/html
+
+includes/qr_generator.php functions:
+- generateUserQR(, , ) - generates SVG QR, returns path
+- ensureUserQR(, , ) - generates if missing, returns path
+
+assets/js/main.js functions:
+- toggleSidebar() - show/hide sidebar
+- closeSidebar() - always hide sidebar
+- toggleDropdown(id) - show/hide dropdown menu
+- openModal(id) / closeModal(id) - show/hide modal overlay
+- showToast(title, message, type, duration) - show notification toast
+- switchTab(tabId, groupId) - switch active tab
+- updatePasswordMeter(inputId, meterId) - show password strength
+- showFieldError(fieldId, message) / clearFieldError(fieldId)
+- printSection(id) - print a specific section
+- copyToClipboard(text) - copy to clipboard with toast
+
+================================================================================
+END OF HANDOFF DOCUMENT
+================================================================================
+Total PHP files: 50+
+Total database tables: 20
+Total user roles: 7
+Total clinical processes: 5 (of 9 planned)
+Security modules implemented: 5/5 (Authentication, Authorization, Secure Storage,
+Logging/Monitoring, DLP)

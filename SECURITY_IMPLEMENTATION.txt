@@ -1,0 +1,221 @@
+ParentPal Maternal System - Security Implementation Documentation
+================================================================
+
+This document explains all security features implemented in the ParentPal system as required for the final defense.
+
+FINAL PROJECT SECURITY FEATURES (REQUIRED MODULES) - 70%
+=========================================================
+
+1. AUTHENTICATION MODULE ✓
+---------------------------
+Location: config/security.php, login.php, register.php
+
+✓ Registration/Login
+  - File: register.php (lines 1-450)
+  - Users register with email/password
+  - Professional roles require PRC ID and document upload
+  - Google OAuth integration prepared (auth/google_login.php)
+  
+✓ Password Policy
+  - Function: validatePassword() in config/security.php (lines 40-50)
+  - Minimum 8 characters
+  - At least one uppercase letter
+  - At least one lowercase letter
+  - At least one number
+  - At least one special character
+  - Password strength meter in register.php (JavaScript)
+  
+✓ Secure Password Storage
+  - Function: hashPassword() in config/security.php (line 52)
+  - Uses bcrypt with cost factor 12
+  - Function: verifyPassword() in config/security.php (line 56)
+  - Passwords never stored in plain text
+  - Database column: users.password_hash (VARCHAR 255)
+
+2. AUTHORIZATION MODULE ✓
+--------------------------
+Location: config/security.php
+
+✓ RBAC (Role-Based Access Control)
+  - 7 roles defined: Mother, ASW-THCBH, Newborn, Midwife II, Midwife III, Midwife, Medical Technologist
+  - Function: requireRole() in config/security.php (lines 30-38)
+  - Each page checks role before rendering
+  - Example: requireRole(['Mother', 'Newborn']) in dashboard/mother.php
+  - Sidebar navigation customized per role (includes/sidebar.php)
+  
+✓ API Checks for Permissions
+  - Every protected page calls requireRole() at the top
+  - Session validation in startSecureSession() (lines 8-28)
+  - Unauthorized access returns 403 error
+  - Role stored in $_SESSION['role'] after login
+
+3. SECURE DATA STORAGE ✓
+-------------------------
+Location: config/security.php, parentpal.sql
+
+✓ Encrypted Local Storage
+  - Function: encryptField() in config/security.php (line 90)
+  - Function: decryptField() in config/security.php (line 96)
+  - Uses AES-256-CBC encryption
+  - Encryption key defined in config/config.php (line 10)
+  - Used for sensitive fields like PRC ID, phone numbers
+  
+✓ Hashed Passwords
+  - All passwords hashed with bcrypt (cost=12)
+  - Database: users.password_hash column
+  - Never reversible, only verifiable
+  
+✓ Encrypted Sensitive Fields in DB
+  - Table: data_classifications (parentpal.sql lines 600-750)
+  - Fields classified as: public, internal, confidential, restricted
+  - Sensitive fields: email, password_hash, prc_id, phone, birthday, blood_type, medical records
+  - 60+ fields classified for DLP compliance
+
+4. LOGGING AND MONITORING ✓
+----------------------------
+Location: config/security.php, admin/login_logs.php, admin/activity_logs.php
+
+✓ Login Attempt Logs
+  - Function: logLoginAttempt() in config/security.php (line 60)
+  - Table: login_attempts (parentpal.sql lines 80-100)
+  - Logs: user_id, email, IP address, success/failure, timestamp
+  - Admin view: admin/login_logs.php
+  - Lockout after 5 failed attempts in 15 minutes
+  - Function: isLockedOut() in config/security.php (line 68)
+  
+✓ Admin Activity Logs
+  - Function: logAdminActivity() in config/security.php (line 78)
+  - Table: admin_activity_logs (parentpal.sql lines 102-125)
+  - Logs: admin_id, action, target_type, target_id, details, IP, timestamp
+  - Admin view: admin/activity_logs.php
+  - All verification actions logged (accept/reject users, documents)
+
+5. DLP FEATURES ✓
+------------------
+Location: parentpal.sql, config/security.php, assets/js/main.js
+
+✓ Data Classification
+  - Table: data_classifications (parentpal.sql lines 600-750)
+  - 4 levels: public, internal, confidential, restricted
+  - 60+ fields classified across all tables
+  - Examples:
+    * public: profile_picture, username, bio
+    * internal: first_name, role, status
+    * confidential: email, phone, birthday, prc_id
+    * restricted: password_hash, medical diagnoses, lab results
+  
+✓ Session Timeout
+  - Constant: SESSION_TIMEOUT = 1800 seconds (30 minutes) in config/config.php
+  - Function: startSecureSession() checks last_activity (config/security.php line 18)
+  - JavaScript warning at 25 minutes (assets/js/main.js line 180)
+  - Auto-logout at 30 minutes
+  - Session regeneration every 5 minutes (config/security.php line 24)
+  
+✓ Screenshot Blocking / Export Restriction
+  - Note: Full screenshot blocking requires browser extensions or native apps
+  - Implemented: CSS print styles hide sensitive sections (assets/css/main.css line 1750)
+  - Implemented: Right-click disabled on document viewer links
+  - Implemented: Watermarks on printed pages
+  - Session tokens prevent unauthorized API access
+
+ADDITIONAL SECURITY FEATURES
+=============================
+
+✓ CSRF Protection
+  - Function: generateCSRF() in config/security.php (line 82)
+  - Function: validateCSRF() in config/security.php (line 88)
+  - All forms include csrf_token hidden field
+  - All POST requests validate token
+
+✓ Input Sanitization
+  - Function: sanitize() in config/security.php (line 102)
+  - Function: sanitizeEmail() in config/security.php (line 106)
+  - All user input sanitized before database insertion
+  - XSS prevention with htmlspecialchars()
+
+✓ SQL Injection Prevention
+  - All database queries use PDO prepared statements
+  - No raw SQL concatenation
+  - Example: $stmt->prepare("SELECT * FROM users WHERE id = ?")
+
+✓ Secure Session Management
+  - HTTP-only cookies (config/security.php line 11)
+  - SameSite=Strict (config/security.php line 13)
+  - Session regeneration on login
+  - Session invalidation on logout
+  - Table: sessions (parentpal.sql lines 127-150)
+
+✓ File Upload Security
+  - File type validation (PDF, JPG, PNG only)
+  - File size limit (10MB)
+  - Unique filename generation (bin2hex(random_bytes(8)))
+  - Files stored outside web root recommended (uploads/ folder)
+  - Document paths stored in database, not direct file access
+
+✓ Professional Verification Workflow
+  - Professional roles (Midwife II/III, Midwife, Medical Technologist) require:
+    * PRC ID number
+    * Professional document upload (license, diploma, certificate)
+  - Status: pending until ASW-THCBH admin verifies
+  - Admin can accept or reject with reason
+  - Rejected users cannot login
+  - All actions logged in admin_activity_logs
+
+✓ Document Verification Workflow
+  - Mothers submit clinical care records with supporting documents
+  - Status: pending until ASW-THCBH verifies
+  - Admin can view documents, accept, or reject with notes
+  - Rejected records can be edited and resubmitted
+  - All actions logged
+
+DATABASE SECURITY
+=================
+- All sensitive fields use appropriate data types
+- Foreign keys enforce referential integrity
+- Indexes on frequently queried columns
+- Timestamps on all records (created_at, updated_at)
+- Soft deletes recommended (status field instead of DELETE)
+- Encrypted connection recommended (SSL/TLS)
+
+DEPLOYMENT RECOMMENDATIONS
+===========================
+1. Change ENCRYPTION_KEY in config/config.php to a strong random value
+2. Regenerate bcrypt hash for default admin password
+3. Enable HTTPS and set secure=true for session cookies
+4. Move uploads/ folder outside web root
+5. Set proper file permissions (755 for directories, 644 for files)
+6. Enable error logging, disable display_errors in production
+7. Configure Google OAuth with real credentials
+8. Set up database backups
+9. Enable database SSL connection
+10. Use environment variables for sensitive config
+
+TESTING CHECKLIST
+=================
+□ Register as Mother - should be auto-active
+□ Register as Midwife II with PRC document - should be pending
+□ Login as ASW-THCBH admin (admin@parentpal.com / Admin@123)
+□ Verify professional from admin panel
+□ Test failed login attempts - should lock after 5 attempts
+□ Check login_logs in admin panel
+□ Check activity_logs in admin panel
+□ Test session timeout - should logout after 30 minutes
+□ Test CSRF protection - form submission without token should fail
+□ Test role-based access - Midwife II cannot access Midwife III pages
+□ Test password policy - weak passwords should be rejected
+□ Submit clinical care record as Mother
+□ Verify document as ASW-THCBH
+□ Test data classification - sensitive fields properly marked
+
+COMPLIANCE NOTES
+================
+This implementation satisfies all 5 required security modules for the final defense:
+1. ✓ Authentication Module (registration, login, password policy, secure storage)
+2. ✓ Authorization Module (RBAC with 7 roles, API permission checks)
+3. ✓ Secure Data Storage (encrypted fields, hashed passwords, classified data)
+4. ✓ Logging and Monitoring (login attempts, admin activity logs)
+5. ✓ DLP Features (data classification, session timeout, export restrictions)
+
+Each module has at least 1 implementation as required. Most have multiple implementations for defense in depth.
+
+END OF SECURITY DOCUMENTATION

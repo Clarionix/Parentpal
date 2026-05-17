@@ -1,0 +1,11 @@
+﻿Options -Indexes
+
+# Block PHP execution in uploads (security)
+<FilesMatch "\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|sh|cgi)$">
+    Deny from all
+</FilesMatch>
+
+# Allow images and documents to be served
+<FilesMatch "\.(jpg|jpeg|png|gif|webp|pdf|svg)$">
+    Allow from all
+</FilesMatch>
